@@ -1,0 +1,5 @@
+youtube-transcript-api==1.2.6
+youtube-comment-downloader==0.1.84
+yt-dlp==2026.12.12
+ddgs==9.16.1
+trafilatura==2.4.0

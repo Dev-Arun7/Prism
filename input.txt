@@ -1,0 +1,10 @@
+# Change these lines, save the file, then run:  .venv/bin/python main.py
+
+product: iPhone 18 Pro
+videos: 3
+articles: 2
+
+# Optional: to choose sources yourself, add YouTube or article links below
+# (without #). Otherwise everything is found automatically.
+# https://www.youtube.com/watch?v=UF6ycUOUpfI
+# https://www.youtube.com/watch?v=yKnni7s6YIo

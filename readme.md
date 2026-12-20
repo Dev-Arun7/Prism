@@ -36,3 +36,38 @@ The goal is to build a reliable research assistant that transforms scattered onl
 Currently in the planning and initial development stage.
 
 Features, architecture, and supported data sources will evolve as the project develops.
+
+## ▶️ How to run
+
+1. Install: `python -m venv .venv`, then `.venv/bin/python -m pip install -r requirements.txt`
+2. Install [Ollama](https://ollama.com) and download the model: `ollama pull qwen2.5:7b`
+3. If Ollama is not on `localhost:11434`, copy `.env.example` to `.env` and edit it
+4. In `input.txt`, set the product name and number of videos
+5. Run: `.venv/bin/python main.py`
+
+For a web page instead, run `.venv/bin/python web.py` and open http://localhost:8000
+
+The **Ask** page answers questions about a product without making a report. It needs one more model: `ollama pull bge-m3`
+
+You can also give them in the command: `.venv/bin/python main.py "Tata Tiago" --videos 5`
+
+The report is saved in `data/reports/`. Tests: `.venv/bin/python -m unittest discover tests`
+
+| File | What it does |
+|---|---|
+| `src/prism/main.py` | Runs the steps in order |
+| `src/prism/config.py` | Settings |
+| `src/prism/models.py` | The common shape of a review |
+| `src/prism/sources/websites.py` | Finds and reads articles |
+| `src/prism/categories.py` | Picks headings for the kind of product |
+| `src/prism/sources/youtube.py` | Gets transcripts |
+| `src/prism/sources/youtube_search.py` | Finds review videos |
+| `src/prism/sources/youtube_comments.py` | Gets comments |
+| `src/prism/ai/summarizer.py` | Talks to Ollama |
+| `src/prism/fact_check.py` | Removes made-up numbers and names |
+| `src/prism/grouping.py` | Merges repeated points |
+| `src/prism/ask.py` | Answers questions |
+| `src/prism/web_page.py` | The look of the web page |
+| `src/prism/web.py` | The web page |
+| `src/prism/report.py` | Builds the report |
+| `src/prism/storage.py` | Saves and loads files |
