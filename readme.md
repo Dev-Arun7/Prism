@@ -47,6 +47,8 @@ Features, architecture, and supported data sources will evolve as the project de
 
 For a web page instead, run `.venv/bin/python web.py` and open http://localhost:8000
 
+The **Ask** page answers questions about a product without making a report. It needs one more model: `ollama pull bge-m3`
+
 You can also give them in the command: `.venv/bin/python main.py "Tata Tiago" --videos 5`
 
 The report is saved in `data/reports/`. Tests: `.venv/bin/python -m unittest discover tests`
@@ -64,6 +66,8 @@ The report is saved in `data/reports/`. Tests: `.venv/bin/python -m unittest dis
 | `src/prism/ai/summarizer.py` | Talks to Ollama |
 | `src/prism/fact_check.py` | Removes made-up numbers and names |
 | `src/prism/grouping.py` | Merges repeated points |
+| `src/prism/ask.py` | Answers questions |
+| `src/prism/web_page.py` | The look of the web page |
 | `src/prism/web.py` | The web page |
 | `src/prism/report.py` | Builds the report |
 | `src/prism/storage.py` | Saves and loads files |

@@ -113,6 +113,15 @@ OLLAMA_MODEL = os.environ.get("OLLAMA_MODEL", "qwen2.5:7b")
 # first step, so a bigger model can be used here without waiting very long
 WRITE_MODEL = os.environ.get("WRITE_MODEL", OLLAMA_MODEL)
 
+# Asking questions
+ASK_MODEL = os.environ.get("ASK_MODEL", OLLAMA_MODEL)  # writes the answer (small = quick)
+SEARCH_MODEL = os.environ.get("SEARCH_MODEL", "bge-m3")  # matches English and Hindi
+ASK_VIDEOS = 5          # videos collected at the start
+ASK_EXTRA_VIDEOS = 2    # added when a question is not covered
+PASSAGE_CHARS = 700     # size of each passage
+ASK_PASSAGES = 5        # passages given to the model (fewer = quicker)
+KEEP_LOADED = "30m"     # keep the model in memory between questions
+
 # How much text the model can hold at once (in tokens)
 CONTEXT_SIZE = 8192
 # Long transcripts are cut into pieces of this many characters,

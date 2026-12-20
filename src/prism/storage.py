@@ -60,6 +60,14 @@ def save_analysis(review_id, result):
     _save_json(_path("analysis", f"{review_id}_{_safe(config.OLLAMA_MODEL)}.json"), data)
 
 
+def load_vectors(review_id):
+    return _load_json(_path("vectors", f"{review_id}.json"))
+
+
+def save_vectors(review_id, data):
+    _save_json(_path("vectors", f"{review_id}.json"), data)
+
+
 def load_category(product):
     return _load_json(_path("categories", f"{_safe(product)}.json"))
 

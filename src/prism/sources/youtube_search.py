@@ -50,10 +50,10 @@ def search(query):
     return found.get("entries") or []
 
 
-def find_videos(product):
+def find_videos(product, search_words=None):
     """Return possible review videos, best first, English and Hindi mixed."""
     try:
-        results = [search(f"{product} {words}") for words in config.SEARCH_WORDS]
+        results = [search(f"{product} {words}") for words in search_words or config.SEARCH_WORDS]
     except ImportError:
         raise SearchError("library missing, run: .venv/bin/python -m pip install -r requirements.txt")
     except Exception as error:  # the library can fail in many ways

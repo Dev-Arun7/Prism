@@ -69,6 +69,7 @@ def collect_reviews(links, limit=None):
 
 def search_reviews(product, count, new_search):
     """Search YouTube and get transcripts until we have `count` of them."""
+    print("  Getting videos")
     saved = [] if new_search else storage.load_search(product)
     if len(saved) >= count:
         print("  Using the videos picked last time (add --new to search again)")
@@ -114,6 +115,7 @@ def collect_articles(links, limit):
 
 def search_articles(product, count, new_search):
     """Search the web for review articles (earlier picks are reused)."""
+    print("  Getting articles")
     key = f"articles {product}"
     saved = [] if new_search else storage.load_search(key)
     if len(saved) >= count:
@@ -147,6 +149,7 @@ def read_arguments(arguments):
 
 def collect_comments(reviews, product):
     """Get the comments of every video (saved ones are reused)."""
+    print("  Getting comments")
     if not config.USE_COMMENTS:
         return []
     collected = []

@@ -6,6 +6,7 @@ These tests do not use the internet or the AI model.
 import sys
 import tempfile
 import threading
+import time
 import urllib.error
 import urllib.request
 import unittest
@@ -18,7 +19,7 @@ from prism import categories, config, fact_check, grouping, main, report, storag
 from prism.ai import summarizer
 from prism.models import Review
 from prism.sources import websites, youtube, youtube_comments, youtube_search
-from prism import web
+from prism import ask, web
 
 
 def fake_ask(prompt, schema, repeat_penalty=1.0, model=None):
@@ -206,6 +207,71 @@ class PrismTests(unittest.TestCase):
         with mock.patch.object(summarizer, "translate", return_value="battery is small"):
             self.assertEqual(report.tidy("price: cheap (Phone)", "Phone"), "Cheap")
             self.assertEqual(report.tidy("बैटरी छोटी है", "Phone"), "Battery is small")
+
+    def test_ask_and_search_more(self):
+        def embed(texts):
+            return [[t.count("battery"), t.count("boot"), 1] for t in texts]
+
+        first = Review("a", "youtube", "url-a", "en", "the battery lasts long")
+        extra = Review("b", "youtube", "url-b", "en", "the boot is small")
+        replies = [{"found": True, "answer": "It lasts long.", "used": [1, 9]},
+                   {"found": False, "answer": "", "used": []},
+                   {"found": True, "answer": "The boot is 900 litres.", "used": [1]}]
+        sources = [first]
+        with tempfile.TemporaryDirectory() as folder, \
+             mock.patch.object(config, "DATA_DIR", Path(folder)), \
+             mock.patch.object(summarizer, "embed", side_effect=embed), \
+             mock.patch.object(summarizer, "answer", side_effect=replies), \
+             mock.patch.object(ask, "more_videos", return_value=[extra]) as more, \
+             mock.patch("builtins.print"):
+            self.assertEqual(ask.ask("Car", "battery?", sources), ("It lasts long.", ["url-a"]))
+            self.assertEqual(ask.ask("Car", "boot?", sources), (ask.NOT_FOUND, []))
+            more.assert_not_called()
+            text, links = ask.search_more("Car", "boot?", sources)
+        self.assertEqual(links, ["url-b"])
+        self.assertIn("check the numbers", text)
+        self.assertEqual(len(sources), 2)
+
+    def test_ask_page(self):
+        server = web.ThreadingHTTPServer(("127.0.0.1", 0), web.Handler)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        base = f"http://127.0.0.1:{server.server_port}"
+
+        def post_and_wait(path, form):
+            urllib.request.urlopen(base + path, form)
+            while web.job["running"]:
+                time.sleep(0.01)
+            return urllib.request.urlopen(base + "/ask").read().decode()
+
+        review = Review("a", "youtube", "https://youtu.be/a", "en", "text")
+        with mock.patch.object(ask, "collect", return_value=[review]), \
+             mock.patch.object(ask, "ask", return_value=("Yes <b>", [review.url])):
+            post_and_wait("/ask/product", b"product=Keychron+K2")
+            shown = post_and_wait("/ask/question", b"question=Is+it+good%3F")
+        with mock.patch.object(ask, "ask", return_value=(ask.NOT_FOUND, [])), \
+             mock.patch.object(ask, "search_more", return_value=("Found it", [review.url])):
+            missing = post_and_wait("/ask/question", b"question=Boot%3F")
+            found = post_and_wait("/ask/more", b"question=Boot%3F")
+        with mock.patch.object(ask, "ask", side_effect=RuntimeError("no model")), \
+             mock.patch("builtins.print"):
+            failed = post_and_wait("/ask/question", b"question=Again")
+        status = urllib.request.urlopen(base + "/status").read().decode()
+        server.shutdown()
+        server.server_close()
+        self.assertIn("Is it good?", shown)
+        self.assertIn("Yes &lt;b&gt;", shown)
+        self.assertIn('href="https://youtu.be/a"', shown)
+        self.assertIn("Search more videos", missing)
+        self.assertNotIn("Search more videos", found)
+        self.assertIn("Something went wrong: no model", failed)
+        self.assertIn('"running": false', status)
+        web.job.update(running=True, kind="collect", product="Car",
+                       log=["  Getting videos", "  Getting articles", "  Article ready: x.com"])
+        self.assertEqual(web.current_stage(), (1, "Loading articles"))
+        shown = web.ask_page()
+        self.assertIn('class="active">Articles', shown)
+        self.assertNotIn("<form", shown)
+        web.job["running"] = False
 
     def test_web_page(self):
         shown = web.to_html("# A <script>\n- one https://a.example/x\n- two\n\ntext")
