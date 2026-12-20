@@ -60,6 +60,15 @@ def save_analysis(review_id, result):
     _save_json(_path("analysis", f"{review_id}_{_safe(config.OLLAMA_MODEL)}.json"), data)
 
 
+def load_search(product):
+    """The video links picked for this product last time."""
+    return _load_json(_path("searches", f"{_safe(product)}.json")) or []
+
+
+def save_search(product, links):
+    _save_json(_path("searches", f"{_safe(product)}.json"), links)
+
+
 def save_report(product, text):
     name = f"{_safe(product) or 'report'}_{_safe(config.OLLAMA_MODEL)}"
     path = _path("reports", f"{name}.md")

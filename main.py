@@ -1,4 +1,4 @@
-"""Run Prism with:  python main.py
+"""Run Prism with:  python main.py "product name"
 
 This file only starts the app. The real code is in src/prism/.
 """

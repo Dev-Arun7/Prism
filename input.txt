@@ -1,0 +1,9 @@
+# Change these two lines, save the file, then run:  .venv/bin/python main.py
+
+product: iPhone 18 Pro
+videos: 3
+
+# Optional: to choose the videos yourself, add YouTube links below (without #).
+# If there are no links, the videos are found automatically.
+# https://www.youtube.com/watch?v=UF6ycUOUpfI
+# https://www.youtube.com/watch?v=yKnni7s6YIo

@@ -1,6 +1,6 @@
 """Combine the results of all reviews into one report."""
 
-from prism import config
+from prism import config, fact_check
 from prism.ai import summarizer
 from prism.grouping import group_points
 
@@ -76,14 +76,38 @@ def make_notes(analyses, topic):
 
 def describe(product, task, notes):
     """Ask the AI for a paragraph. If that fails, show the notes themselves."""
+    listed = "\n".join(f"- {line}" for line in notes.splitlines())
     try:
-        return summarizer.write(product, task, notes)
+        paragraph = fact_check.drop_not_mentioned(summarizer.write(product, task, notes))
     except summarizer.AIError as error:
         print(f"    could not write a paragraph, listing the points: {error}")
-        return "\n".join(f"- {line}" for line in notes.splitlines())
+        return listed
+    source = fact_check.normalise(f"{product} {notes}")
+    if not paragraph:
+        return listed
+    if not fact_check.numbers_are_real(fact_check.normalise(paragraph), source):
+        print("    the paragraph had a made-up number, listing the points instead")
+        return listed
+    return paragraph
 
 
-def build_report(product, reviews, analyses):
+def users_section(product, comment_analyses):
+    """What people said in the comments, kept apart from the reviewers."""
+    notes = "\n".join(
+        make_notes(comment_analyses, topic)
+        for topic in config.TOPICS
+        if videos_about(comment_analyses, topic)
+    )
+    if not notes:
+        return []
+    print("    writing what users say...", flush=True)
+    task = ("These notes come from viewer comments, not reviewers. Write 3 to 5 "
+            "sentences about what commenters like, dislike and complain about.")
+    return ["## What users say (YouTube comments)", "",
+            describe(product, task, notes[:config.CHUNK_CHARS]), ""]
+
+
+def build_report(product, reviews, analyses, comment_analyses=()):
     """Create the report as Markdown text."""
     total = len(reviews)
     lines = [f"# {product}", "", f"Based on {total} video review(s).", ""]
@@ -113,6 +137,8 @@ def build_report(product, reviews, analyses):
         short = "\n".join(all_notes)[:config.CHUNK_CHARS]
         lines += ["## Verdict", "", describe(product, task, short), ""]
     lines += sections
+    if comment_analyses:
+        lines += users_section(product, comment_analyses)
 
     alternatives = find_alternatives(analyses, product)
     if alternatives:
