@@ -1,6 +1,8 @@
 """All the AI code. To use a different AI later, change only this file.
 
-analyse() reads one review and lists its pros, cons and issues.
+analyse()  reads one review and lists its pros, cons, issues and the other
+           products the reviewer mentions.
+write()    turns a list of notes into a short paragraph in everyday language.
 """
 
 import json
@@ -62,9 +64,10 @@ def split_text(text, size):
 
 
 def analyse(review, product):
-    """Return {"pros": [...], "cons": [...], "issues": [...]} for one review.
+    """Return {"pros", "cons", "issues", "alternatives"} for one review.
 
     Each point looks like {"text": "Lasts all day", "topic": "battery"}.
+    "alternatives" is a list of product names.
     """
     point = {
         "type": "object",
@@ -78,9 +81,10 @@ def analyse(review, product):
     schema = {
         "type": "object",
         "properties": {name: point_list for name in CATEGORIES},
-        "required": CATEGORIES,
+        "required": CATEGORIES + ["alternatives"],
     }
-    result = {name: [] for name in CATEGORIES}
+    schema["properties"]["alternatives"] = {"type": "array", "items": {"type": "string"}}
+    result = {name: [] for name in CATEGORIES + ["alternatives"]}
     chunks = split_text(review.text, config.CHUNK_CHARS)
 
     for number, chunk in enumerate(chunks, start=1):
@@ -92,6 +96,8 @@ def analyse(review, product):
             "- pros: things they like\n"
             "- cons: things they dislike\n"
             "- issues: faults or problems they ran into\n"
+            "- alternatives: names of competing products from other models or "
+            f"brands that the reviewer compares with it (never {product} itself)\n"
             "Keep each point short. Use an empty list if there is nothing. "
             f"Give each point the topic it is about: {', '.join(config.TOPICS)}. "
             "Ignore adverts and requests to subscribe. "
@@ -106,5 +112,30 @@ def analyse(review, product):
                 if text:
                     topic = topic if topic in config.TOPICS else "other"
                     result[name].append({"text": text, "topic": topic})
+        result["alternatives"] += [
+            n.strip() for n in answer.get("alternatives", []) if n.strip()
+        ]
 
     return result
+
+
+def write(product, task, notes):
+    """Write a short paragraph about `product`, using only the notes given."""
+    schema = {
+        "type": "object",
+        "properties": {"paragraph": {"type": "string"}},
+        "required": ["paragraph"],
+    }
+    prompt = (
+        f"You are telling a friend what video reviewers said about the {product}.\n"
+        f"{task}\n"
+        "Write in plain, natural spoken English, without lists or headings. "
+        "Use only the notes below and do not add facts of your own. "
+        "If the notes disagree, say that opinions differ. "
+        "Do not say you used or tested the product yourself.\n\n"
+        f"NOTES:\n{notes}"
+    )
+    paragraph = ask(prompt, schema).get("paragraph", "").strip()
+    if not paragraph:
+        raise BadAnswer("The model wrote nothing.")
+    return paragraph

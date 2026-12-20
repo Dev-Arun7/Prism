@@ -27,7 +27,12 @@ def _save_json(path, data):
 
 
 # Increase this when the shape of the AI result changes, so old results are redone
-ANALYSIS_VERSION = 2
+ANALYSIS_VERSION = 3
+
+
+def _safe(text):
+    """Keep only characters that are safe in a file name."""
+    return "".join(c if c.isalnum() else "_" for c in text.lower()).strip("_")
 
 
 def load_review(review_id):
@@ -41,7 +46,9 @@ def save_review(review):
 
 def load_analysis(review_id):
     """Return the saved AI result. Old or different-model results are ignored."""
-    data = _load_json(_path("analysis", f"{review_id}.json"))
+    # Each model has its own file. Files without a model name are older ones
+    data = (_load_json(_path("analysis", f"{review_id}_{_safe(config.OLLAMA_MODEL)}.json"))
+            or _load_json(_path("analysis", f"{review_id}.json")))
     if (data and data.get("model") == config.OLLAMA_MODEL
             and data.get("version") == ANALYSIS_VERSION):
         return data["result"]
@@ -50,12 +57,11 @@ def load_analysis(review_id):
 
 def save_analysis(review_id, result):
     data = {"model": config.OLLAMA_MODEL, "version": ANALYSIS_VERSION, "result": result}
-    _save_json(_path("analysis", f"{review_id}.json"), data)
+    _save_json(_path("analysis", f"{review_id}_{_safe(config.OLLAMA_MODEL)}.json"), data)
 
 
 def save_report(product, text):
-    # Keep only safe characters for the file name
-    name = "".join(c if c.isalnum() else "_" for c in product.lower()).strip("_")
-    path = _path("reports", f"{name or 'report'}.md")
+    name = f"{_safe(product) or 'report'}_{_safe(config.OLLAMA_MODEL)}"
+    path = _path("reports", f"{name}.md")
     path.write_text(text, encoding="utf-8")
     return path

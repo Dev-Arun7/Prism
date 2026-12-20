@@ -11,14 +11,17 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).parents[1] / "src"))
 
-from prism import config, grouping, main, storage
+from prism import config, grouping, main, report, storage
 from prism.ai import summarizer
 from prism.models import Review
 from prism.sources import youtube
 
 
 def fake_ask(prompt, schema):
+    if "paragraph" in schema["properties"]:
+        return {"paragraph": "People liked it."}
     return {
+        "alternatives": ["Other Phone", "other-phone", "test phone", " "],
         "pros": [{"text": "Good battery", "topic": "battery"}],
         "cons": [{"text": "Costly", "topic": "nonsense"}],
         "issues": [{"text": "costly", "topic": "other"}, {"text": " ", "topic": "other"}],
@@ -46,6 +49,12 @@ class PrismTests(unittest.TestCase):
         points = ["Good camera", "Random reboots", "good cameras", "Not a good camera"]
         self.assertEqual(grouping.group_points(points), [[0, 2], [1], [3]])
 
+    def test_points_are_listed_if_writing_fails(self):
+        with mock.patch.object(summarizer, "ask", side_effect=summarizer.BadAnswer("x")), \
+             mock.patch("builtins.print"):
+            text = report.describe("Phone", "task", "Liked (1 video(s)): Good screen")
+        self.assertEqual(text, "- Liked (1 video(s)): Good screen")
+
     def test_full_run_and_reuse(self):
         def fetch(video_id):
             if video_id == "bad":
@@ -63,16 +72,18 @@ class PrismTests(unittest.TestCase):
                  mock.patch("builtins.print"):
                 main.main()
                 main.main()
-                report = (Path(folder) / "reports" / "test_phone.md").read_text()
+                text = next((Path(folder) / "reports").glob("test_phone_*.md")).read_text()
                 self.assertEqual(storage.load_review("one").text, "अच्छा फोन")
 
-        self.assertIn("## Battery (2 of 2 videos)", report)
-        self.assertIn("👍 Good battery (videos 1, 2)", report)
-        self.assertIn("## Other (2 of 2 videos)", report)  # unknown topic
-        self.assertEqual(report.lower().count("costly"), 1)  # con and issue merged
+        self.assertIn("## Battery (2 of 2 videos)", text)
+        self.assertIn("## Verdict\n\nPeople liked it.", text)
+        self.assertIn("## Other (2 of 2 videos)", text)  # unknown topic
+        self.assertIn("- Other Phone (videos 1, 2)", text)
+        self.assertNotIn("- test phone", text)
         # Second run downloads only the failed video and does not re-analyse
         self.assertEqual(fetched.call_count, 4)
-        self.assertEqual(asked.call_count, 2)  # one per video
+        # 2 videos analysed once, then 2 topics + 1 verdict written on each run
+        self.assertEqual(asked.call_count, 2 + 3 + 3)
 
 
 if __name__ == "__main__":

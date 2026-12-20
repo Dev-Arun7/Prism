@@ -1,6 +1,7 @@
 """Combine the results of all reviews into one report."""
 
 from prism import config
+from prism.ai import summarizer
 from prism.grouping import group_points
 
 # Each icon shows one or more kinds of points. The AI often lists the same thing
@@ -46,31 +47,81 @@ def videos_about(analyses, topic):
     ]
 
 
+def find_alternatives(analyses, product):
+    """Return [(name, [video numbers])] for the other products mentioned."""
+
+    def simple(name):  # "Galaxy Z-Fold 8" and "galaxy z fold 8" are the same
+        return "".join(c for c in name.lower() if c.isalnum())
+
+    found = {}  # simple name -> (name to show, set of video numbers)
+    for video_number, analysis in enumerate(analyses, start=1):
+        for name in analysis["alternatives"]:
+            key = simple(name)
+            if key and key != simple(product):
+                found.setdefault(key, (name, set()))[1].add(video_number)
+
+    items = [(name, sorted(videos)) for name, videos in found.values()]
+    return sorted(items, key=lambda item: -len(item[1]))
+
+
+def make_notes(analyses, topic):
+    """The points about one topic as text for the AI, with how many videos said each."""
+    lines = []
+    for icon, categories in SECTIONS.items():
+        word = "Liked" if icon == "👍" else "Disliked"
+        for point, mentioned_by in combine(analyses, categories, topic)[:config.MAX_POINTS]:
+            lines.append(f"{word} ({len(mentioned_by)} video(s)): {point}")
+    return "\n".join(lines)
+
+
+def describe(product, task, notes):
+    """Ask the AI for a paragraph. If that fails, show the notes themselves."""
+    try:
+        return summarizer.write(product, task, notes)
+    except summarizer.AIError as error:
+        print(f"    could not write a paragraph, listing the points: {error}")
+        return "\n".join(f"- {line}" for line in notes.splitlines())
+
+
 def build_report(product, reviews, analyses):
     """Create the report as Markdown text."""
     total = len(reviews)
-    lines = [f"# {product}", "", f"Based on {total} video review(s).",
-             "👍 liked, 👎 disliked or had problems with", ""]
+    lines = [f"# {product}", "", f"Based on {total} video review(s).", ""]
 
     # Most discussed topics first, "other" always last
     topics = sorted(
         config.TOPICS,
         key=lambda topic: (topic == "other", -len(videos_about(analyses, topic))),
     )
+    sections, all_notes = [], []
     for topic in topics:
         mentioned = videos_about(analyses, topic)
         if not mentioned:
             continue
-        lines += [f"## {topic.capitalize()} ({len(mentioned)} of {total} videos)", ""]
-        for icon, categories in SECTIONS.items():
-            items = combine(analyses, categories, topic)
-            for point, mentioned_by in items[:config.MAX_POINTS]:
-                label = "video" if len(mentioned_by) == 1 else "videos"
-                numbers = ", ".join(str(n) for n in mentioned_by)
-                lines.append(f"- {icon} {point} ({label} {numbers})")
-            hidden = len(items) - config.MAX_POINTS
-            if hidden > 0:
-                lines.append(f"- {icon} *and {hidden} more*")
+        print(f"    writing about {topic}...", flush=True)
+        notes = make_notes(analyses, topic)
+        all_notes.append(f"About {topic}:\n{notes}")
+        task = f"Write 2 to 4 sentences about this part of it: {topic}."
+        sections += [f"## {topic.capitalize()} ({len(mentioned)} of {total} videos)", "",
+                     describe(product, task, notes), ""]
+
+    if all_notes:
+        print("    writing the verdict...", flush=True)
+        task = ("Write a verdict of 3 to 5 sentences: the main strengths, the main "
+                "drawbacks, and who it may or may not suit.")
+        # A shorter version of the notes, so they fit in the model's memory
+        short = "\n".join(all_notes)[:config.CHUNK_CHARS]
+        lines += ["## Verdict", "", describe(product, task, short), ""]
+    lines += sections
+
+    alternatives = find_alternatives(analyses, product)
+    if alternatives:
+        lines += ["## Alternatives mentioned by reviewers", "",
+                  "Products they compared it with. This is not a recommendation.", ""]
+        for name, mentioned_by in alternatives:
+            label = "video" if len(mentioned_by) == 1 else "videos"
+            numbers = ", ".join(str(n) for n in mentioned_by)
+            lines.append(f"- {name} ({label} {numbers})")
         lines.append("")
 
     lines += ["## Videos", ""]
