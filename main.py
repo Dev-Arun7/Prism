@@ -1,47 +1,15 @@
+"""Run Prism with:  python main.py
 
+This file only starts the app. The real code is in src/prism/.
+"""
 
-from youtube_transcript_api import YouTubeTranscriptApi
-from urllib.parse import urlparse, parse_qs
+import sys
+from pathlib import Path
 
-def get_video_id(url):
-    parsed_url = urlparse(url)
+# Let Python find the "prism" package inside the src folder
+sys.path.insert(0, str(Path(__file__).parent / "src"))
 
-    if parsed_url.hostname == "youtu.be":
-        return parsed_url.path.lstrip("/")
-
-    if parsed_url.path == "/watch":
-        return parse_qs(parsed_url.query).get("v", [None])[0]
-
-    if parsed_url.path.startswith(("/shorts/", "/embed/")):
-        return parsed_url.path.split("/")[2]
-
-    return None
-
-
-def generate_transcript(video_id):
-    api = YouTubeTranscriptApi()
-
-    try:
-        transcript = api.fetch(video_id)
-
-        for item in transcript:
-            print(item.text)
-
-    except Exception as e:
-        print(f"Error: {e}")
-
-
-def main():
-    # url = "https://www.youtube.com/watch?v=dQw4w9WgXcQ"
-    url = "https://www.youtube.com/watch?v=wpYtqkAafGM"
-    video_id = get_video_id(url)
-    if video_id:
-        generate_transcript(video_id)
-    else:
-        print("Invalid YouTube URL")
-        return
-    print("Done...!")
-
+from prism.main import main
 
 if __name__ == "__main__":
     main()

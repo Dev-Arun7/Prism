@@ -1,0 +1,11 @@
+# Lines starting with # are ignored.
+# 1) Change the product name below.
+# 2) Add your YouTube review links, one per line. Start with 3 videos.
+
+product: iphone duo
+
+# Example (remove the # to use a link):
+# https://www.youtube.com/watch?v=qAHxndqU5bs
+https://www.youtube.com/watch?v=UF6ycUOUpfI
+https://www.youtube.com/watch?v=yKnni7s6YIo
+

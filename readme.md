@@ -36,3 +36,24 @@ The goal is to build a reliable research assistant that transforms scattered onl
 Currently in the planning and initial development stage.
 
 Features, architecture, and supported data sources will evolve as the project develops.
+
+## ▶️ How to run
+
+1. Install: `python -m venv .venv`, then `.venv/bin/pip install -r requirements.txt`
+2. Install [Ollama](https://ollama.com) and download the model: `ollama pull qwen2.5:7b`
+3. If Ollama is not on `localhost:11434`, copy `.env.example` to `.env` and edit it
+4. Put the product name and YouTube links in `links.txt`
+5. Run: `.venv/bin/python main.py`
+
+The report is saved in `data/reports/`. Tests: `.venv/bin/python -m unittest discover tests`
+
+| File | What it does |
+|---|---|
+| `src/prism/main.py` | Runs the steps in order |
+| `src/prism/config.py` | Settings |
+| `src/prism/models.py` | The common shape of a review |
+| `src/prism/sources/youtube.py` | Gets transcripts |
+| `src/prism/ai/summarizer.py` | Talks to Ollama |
+| `src/prism/grouping.py` | Merges repeated points |
+| `src/prism/report.py` | Builds the report |
+| `src/prism/storage.py` | Saves and loads files |
