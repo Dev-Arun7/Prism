@@ -16,9 +16,10 @@ def read_input(path):
         if not line or line.startswith("#"):
             continue
         name, _, value = line.partition(":")
-        if name.lower() == "product":
+        name = name.strip().lower()  # allows "Product : x"
+        if name == "product":
             product = value.strip()
-        elif name.lower() == "videos":
+        elif name == "videos":
             if value.strip().isdigit() and int(value) > 0:
                 count = int(value)
             else:
@@ -71,7 +72,7 @@ def search_reviews(product, count, new_search):
         videos = youtube_search.find_videos(product)
     except youtube_search.SearchError as error:
         print(f"  Search failed: {error}")
-        return []
+        return collect_reviews(saved, count)  # use earlier picks, if any
     print(f"  Found {len(videos)} possible videos")
     titles = {video["id"]: video["title"] for video in videos}
     # Videos picked before come first, so finished work is reused

@@ -104,14 +104,16 @@ class PrismTests(unittest.TestCase):
 
     def test_drop_not_mentioned(self):
         text = ("It is expensive. The price was not mentioned in any video. "
-                "One didn't mention issues. The screen is not bright.")
+                "One didn't mention any issues. They didn't see any mention of it. The screen is not bright.")
         self.assertEqual(fact_check.drop_not_mentioned(text),
                          "It is expensive. The screen is not bright.")
+        real = "He mentioned the screen is not bright. No complaints were mentioned twice."
+        self.assertEqual(fact_check.drop_not_mentioned(real), real)
 
     def test_read_input(self):
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "input.txt"
-            path.write_text("# note\nproduct: Tata Tiago\nvideos: 5\nhttps://youtu.be/one\n")
+            path.write_text("# note\nProduct : Tata Tiago\nvideos: 5\nhttps://youtu.be/one\n")
             self.assertEqual(main.read_input(path),
                              ("Tata Tiago", 5, ["https://youtu.be/one"]))
 

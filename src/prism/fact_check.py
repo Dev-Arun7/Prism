@@ -62,5 +62,11 @@ def drop_not_mentioned(paragraph):
     The small model writes these even when the notes do talk about it.
     """
     sentences = re.split(r"(?<=[.!?]) +", paragraph)
-    nothing = r"(\bno\b|\bnot\b|n't\b)[^.]*\bmention|\bmention\w*\b[^.]*\b(no|not)\b"
+    # Only these exact wordings, so real opinions containing "not" are kept
+    nothing = (
+        r"\bno (\w+ )?mention\b"                      # "no specific mention of"
+        r"|(\bnot|n't) (\w+ )?mentioned\b"             # "wasn't mentioned"
+        r"|(\bnot|n't) (\w+ )?mention (any|anything)\b"  # "didn't mention any"
+        r"|(\bnot|n't) \w+ any mention\b"            # "didn't see any mention"
+    )
     return " ".join(s for s in sentences if not re.search(nothing, s.lower()))
