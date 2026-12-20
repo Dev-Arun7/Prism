@@ -167,6 +167,10 @@ def collect_comments(reviews, product):
     return collected
 
 
+def found_something(analysis):
+    return any(analysis[name] for name in summarizer.CATEGORIES)
+
+
 def analyse_reviews(reviews, product):
     """Step 2: find pros, cons and issues in every review."""
     done, analyses = [], []
@@ -175,11 +179,14 @@ def analyse_reviews(reviews, product):
         # Saved per product, because the answer depends on the product name
         key = f"{review.id}_{''.join(c for c in product.lower() if c.isalnum())}"
         result = storage.load_analysis(key)
-        if result is None:
+        if result is None or not found_something(result):
             try:
                 result = summarizer.analyse(review, product)
             except summarizer.AIError as error:
                 print(f"    Skipped: {error}")
+                continue
+            if not found_something(result):
+                print("    nothing about the product found, leaving it out")
                 continue
             storage.save_analysis(key, result)
         done.append(review)
@@ -243,3 +250,4 @@ def main(arguments=None):
 
     path = storage.save_report(product, report)
     print(f"\n{report}\nSaved to {path}")
+    return path

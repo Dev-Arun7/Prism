@@ -35,4 +35,5 @@ def use_category(product):
     """Set the report headings for this product."""
     category = find_category(product)
     config.TOPICS = config.CATEGORY_TOPICS[category]
+    config.CATEGORY = "product" if category == "other" else category
     print(f"Product type: {category}")

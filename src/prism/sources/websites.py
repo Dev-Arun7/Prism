@@ -7,6 +7,7 @@ text out of a page). Sites that do not allow programs are skipped.
 import hashlib
 import time
 import urllib.robotparser
+from itertools import zip_longest
 from urllib.parse import urlparse
 
 from prism import config
@@ -48,16 +49,24 @@ def find_articles(product):
     for attempt in range(SEARCH_TRIES):
         if attempt:
             time.sleep(10)  # search engines often refuse quick repeated searches
-        for engine in config.SEARCH_ENGINES:  # one may fail while another works
-            try:
-                found = DDGS(timeout=10).text(
-                    f"{product} review", backend=engine, max_results=config.SEARCH_RESULTS
-                )
-            except Exception as error:  # the library can fail in many ways
-                problems.append(f"{engine}: {error}")
-                continue
-            # Some engines give their own redirect links, which we cannot open
-            results += [r for r in found if r.get("href", "").startswith("http")]
+        lists = []
+        for search_words in config.ARTICLE_SEARCH_WORDS:
+            for engine in config.SEARCH_ENGINES:  # one may fail while another works
+                try:
+                    found = DDGS(timeout=10).text(
+                        f"{product} {search_words}", backend=engine,
+                        max_results=config.SEARCH_RESULTS,
+                    )
+                except Exception as error:  # the library can fail in many ways
+                    problems.append(f"{engine}: {error}")
+                    continue
+                # Some engines give their own redirect links, which we cannot open
+                found = [r for r in found if r.get("href", "").startswith("http")]
+                if found:
+                    lists.append(found)
+                    break
+        # Take one from each search in turn, so experts and owners are both read
+        results = [r for group in zip_longest(*lists) for r in group if r]
         if results:
             break
     if not results:

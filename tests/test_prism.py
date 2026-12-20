@@ -5,6 +5,9 @@ These tests do not use the internet or the AI model.
 
 import sys
 import tempfile
+import threading
+import urllib.error
+import urllib.request
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -15,11 +18,16 @@ from prism import categories, config, fact_check, grouping, main, report, storag
 from prism.ai import summarizer
 from prism.models import Review
 from prism.sources import websites, youtube, youtube_comments, youtube_search
+from prism import web
 
 
-def fake_ask(prompt, schema, repeat_penalty=1.0):
+def fake_ask(prompt, schema, repeat_penalty=1.0, model=None):
     if "paragraph" in schema["properties"]:
         return {"paragraph": "People liked it."}
+    if "good" in schema["properties"]:
+        return {"good": ["The battery is good", "Amazing hologram projector"], "bad": []}
+    if "products" in schema["properties"]:
+        return {"products": schema["properties"]["products"]["items"]["enum"]}
     return {
         "alternatives": ["Other Phone", "other-phone", "test phone", " "],
         "pros": [{"text": "Good battery", "topic": "battery"}],
@@ -49,12 +57,6 @@ class PrismTests(unittest.TestCase):
         points = ["Good camera", "Random reboots", "good cameras", "Not a good camera"]
         self.assertEqual(grouping.group_points(points), [[0, 2], [1], [3]])
 
-    def test_points_are_listed_if_writing_fails(self):
-        with mock.patch.object(summarizer, "ask", side_effect=summarizer.BadAnswer("x")), \
-             mock.patch("builtins.print"):
-            text = report.describe("Phone", "task", "Liked (1 video(s)): Good screen")
-        self.assertEqual(text, "- Liked (1 video(s)): Good screen")
-
     def test_comments(self):
         texts = ["Great video bro I like all your videos so much",
                  "Battery drains very fast after one month of use",
@@ -79,13 +81,13 @@ class PrismTests(unittest.TestCase):
         with mock.patch.object(summarizer, "ask", side_effect=fake_ask), \
              mock.patch("builtins.print"):
             text = report.build_report("Phone", [video], [analysis], [analysis])
-        self.assertIn("## What users say (YouTube comments)", text)
+        self.assertIn("## What people say in YouTube comments", text)
 
     def test_one_bad_part_does_not_lose_the_video(self):
         good = {"pros": [{"text": "Nice", "topic": "other"}], "cons": [],
                 "issues": [], "alternatives": []}
         bad = summarizer.BadAnswer("cut off")
-        video = Review("one", "youtube", "u", "en", "a " * 6000)  # 3 parts
+        video = Review("one", "youtube", "u", "en", "a " * 4000)  # 3 parts
         with mock.patch.object(summarizer, "ask", side_effect=[good, bad, bad, good]), \
              mock.patch("builtins.print"):
             result = summarizer.analyse(video, "Phone")
@@ -139,6 +141,7 @@ class PrismTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder, \
              mock.patch.object(config, "DATA_DIR", Path(folder)), \
              mock.patch.object(config, "TOPICS", config.TOPICS), \
+             mock.patch.object(config, "CATEGORY", config.CATEGORY), \
              mock.patch.object(summarizer, "ask", return_value={"category": "car"}) as asked, \
              mock.patch("builtins.print"):
             categories.use_category("Tata Tiago")
@@ -153,6 +156,87 @@ class PrismTests(unittest.TestCase):
             self.assertEqual(summarizer.write("Phone", "task", "notes"), "They liked it.")
             with self.assertRaises(summarizer.BadAnswer):
                 summarizer.write("Phone", "task", "notes")
+
+    def test_bullets_must_come_from_real_points(self):
+        notes = [("Good battery life", [1, 2]), ("Better than the 17 Pro", [2])]
+        answer = {"good": ["Battery life is good", "Flying camera", "Better than the 18 Pro"],
+                  "bad": []}
+        with mock.patch.object(summarizer, "ask", return_value=answer):
+            good, bad = report.summarise_topic("iPhone 18 Pro", "battery", notes, [])
+        self.assertEqual(good, [("Battery life is good", [1, 2])])
+        self.assertEqual(bad, [])
+        with mock.patch.object(summarizer, "ask", side_effect=summarizer.BadAnswer("x")), \
+             mock.patch("builtins.print"):
+            good, _ = report.summarise_topic("iPhone 18 Pro", "battery", notes, [])
+        self.assertEqual(good, notes)
+
+    def test_empty_points_and_repeats(self):
+        for text in ["things they like", "Things ran into", "Price: No specific mention of price"]:
+            self.assertTrue(fact_check.says_nothing(text), text)
+        self.assertFalse(fact_check.says_nothing("Things look sharp on the screen"))
+        bullets = [("Price is higher", [1]), ("Higher price than before", [2]), ("Heavy", [3])]
+        self.assertEqual(report.merge_repeats(bullets),
+                         [("Price is higher", [1, 2]), ("Heavy", [3])])
+
+    def test_empty_answer_tries_other_wording(self):
+        empty = {"pros": [], "cons": [], "issues": [], "alternatives": []}
+        full = dict(empty, pros=[{"text": "Nice", "topic": "other"}])
+        with mock.patch.object(summarizer, "ask", side_effect=[empty, full]) as asked, \
+             mock.patch("builtins.print"):
+            result = summarizer.analyse(Review("a", "youtube", "u", "en", "text"), "Phone")
+        self.assertEqual(len(result["pros"]), 1)
+        self.assertEqual(asked.call_count, 2)
+
+    def test_junk_points(self):
+        for text in ["What is criticised", "It may be in English, Hindi or a mix",
+                     "The car has had issues with the price in the past",
+                     "No issues with service and reliability since new"]:
+            with mock.patch.object(config, "TOPICS", config.CATEGORY_TOPICS["car"]):
+                self.assertTrue(fact_check.is_junk(text, "Tata Tiago"), text)
+        for text in ["The clutch had issues at 50000 km", "Battery drain issues", "Good mileage"]:
+            self.assertFalse(fact_check.is_junk(text, "Tata Tiago"), text)
+        self.assertTrue(fact_check.is_junk("No specific issues mentioned", "Tata Tiago"))
+        self.assertEqual(report.tidy("iOS 27 is stable", "Phone"), "iOS 27 is stable")
+        names = [{"alternatives": ["Wagon R"]}, {"alternatives": ["WagonR R"]}]
+        self.assertEqual(report.find_alternatives(names, "Tata Tiago"), [("Wagon R", [1, 2])])
+        self.assertTrue(fact_check.is_just_a_price("The K2 is priced at $69"))
+        self.assertFalse(fact_check.is_just_a_price("Priced at $1200, which is steep"))
+
+    def test_tidy(self):
+        with mock.patch.object(summarizer, "translate", return_value="battery is small"):
+            self.assertEqual(report.tidy("price: cheap (Phone)", "Phone"), "Cheap")
+            self.assertEqual(report.tidy("बैटरी छोटी है", "Phone"), "Battery is small")
+
+    def test_web_page(self):
+        shown = web.to_html("# A <script>\n- one https://a.example/x\n- two\n\ntext")
+        self.assertNotIn("<script>", shown)
+        self.assertIn('<a href="https://a.example/x"', shown)
+        self.assertEqual(shown.count("<ul>"), 1)
+
+        server = web.ThreadingHTTPServer(("127.0.0.1", 0), web.Handler)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        base = f"http://127.0.0.1:{server.server_port}"
+        with tempfile.TemporaryDirectory() as folder, \
+             mock.patch.object(config, "DATA_DIR", Path(folder)), \
+             mock.patch.object(web, "start_job") as started:
+            self.assertIn(b"Research a product", urllib.request.urlopen(base).read())
+            for path, headers in [("/report?name=../x", {}), ("/", {"Host": "evil.example"})]:
+                with self.assertRaises(urllib.error.HTTPError):
+                    urllib.request.urlopen(urllib.request.Request(base + path, headers=headers))
+            form = b"product=Tata+Tiago&videos=99&articles=1"
+            with self.assertRaises(urllib.error.HTTPError):  # sent by another website
+                urllib.request.urlopen(urllib.request.Request(
+                    base + "/start", form, {"Origin": "http://evil.example"}))
+            urllib.request.urlopen(base + "/start", form)
+        server.shutdown()
+        server.server_close()
+        started.assert_called_once_with("Tata Tiago", 6, 1)
+
+    def test_compares_with_itself(self):
+        check = fact_check.compares_with_itself
+        self.assertTrue(check("Small upgrade over the 18 Pro", "iPhone 18 Pro"))
+        self.assertFalse(check("Smaller than the 18 Pro Max", "iPhone 18 Pro"))
+        self.assertFalse(check("Better than the 17 Pro", "iPhone 18 Pro"))
 
     def test_read_input(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -219,14 +303,16 @@ class PrismTests(unittest.TestCase):
 
         self.assertIn("## Battery (2 of 2 sources)", text)
         self.assertIn("## Verdict\n\nPeople liked it.", text)
+        self.assertIn("✅ The battery is good [1, 2]", text)
+        self.assertNotIn("hologram", text)
         self.assertIn("## Other (2 of 2 sources)", text)  # unknown topic
-        self.assertIn("- Other Phone (sources 1, 2)", text)
+        self.assertIn("- Other Phone [1, 2]", text)
         self.assertNotIn("- test phone", text)
         # Second run downloads only the failed video and does not re-analyse
         self.assertEqual(fetched.call_count, 4)
-        # 2 videos analysed once, then 2 topics + 1 verdict written on each run
-        self.assertEqual(asked.call_count, 2 + 3 + 3)
-
+        # Each video is read only once, even though the app ran twice
+        analysed = [c for c in asked.call_args_list if "pros" in c.args[1]["properties"]]
+        self.assertEqual(len(analysed), 2)
 
 if __name__ == "__main__":
     unittest.main()

@@ -41,12 +41,13 @@ NOT_PRODUCTS = r"a\d\d|snapdragon|bionic|dimensity|chip|processor|ios|android"
 
 # Review articles on websites
 ARTICLE_COUNT = 2             # set to 0 to skip websites
+ARTICLE_SEARCH_WORDS = ["review", "user reviews"]
 SEARCH_ENGINES = ["yahoo", "yandex"]  # these give direct links to the pages
 MIN_ARTICLE_CHARS = 1500      # shorter pages are usually not real reviews
 MAX_ARTICLE_CHARS = 10000     # longer articles are cut, to save time
 SKIP_SITES = ["youtube.com", "youtu.be", "facebook.com", "instagram.com", "x.com",
               "twitter.com", "reddit.com", "quora.com", "amazon.in", "amazon.com",
-              "flipkart.com", "wikipedia.org", "bing.com"]
+              "flipkart.com", "wikipedia.org", "bing.com", "trustpilot.com"]
 
 # Transcript languages, in order of preference
 LANGUAGES = ["en-US", "en-IN", "en-GB", "en", "hi"]
@@ -95,8 +96,12 @@ CATEGORY_TOPICS = {
 }
 # Set automatically for each product (see categories.py)
 TOPICS = CATEGORY_TOPICS["phone"]
-# Most pros, cons and problems to show under each heading
-MAX_POINTS = 5
+CATEGORY = "phone"
+# Report layout
+MAX_POINTS = 4        # most good and bad points under each heading
+MAX_BULLET_WORDS = 25
+VERDICT_SENTENCES = 5
+MAX_NOTES = 12        # most points given to the AI for one heading
 
 # AI (Ollama)
 OLLAMA_HOST = os.environ.get("OLLAMA_HOST", "localhost:11434")
@@ -104,11 +109,15 @@ if not OLLAMA_HOST.startswith("http"):
     OLLAMA_HOST = "http://" + OLLAMA_HOST
 OLLAMA_MODEL = os.environ.get("OLLAMA_MODEL", "qwen2.5:7b")
 
+# The model that writes the final report. It reads much less text than the
+# first step, so a bigger model can be used here without waiting very long
+WRITE_MODEL = os.environ.get("WRITE_MODEL", OLLAMA_MODEL)
+
 # How much text the model can hold at once (in tokens)
 CONTEXT_SIZE = 8192
 # Long transcripts are cut into pieces of this many characters,
 # small enough to fit in CONTEXT_SIZE even for Hindi text
-CHUNK_CHARS = 5000
+CHUNK_CHARS = 3000
 # Comments are many separate opinions, so the model reads fewer at a time
 COMMENT_CHUNK_CHARS = 1500
 # Longest wait for one answer from the model (slow machines need a lot)

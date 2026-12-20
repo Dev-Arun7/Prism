@@ -1,12 +1,14 @@
 """Combine the results of all reviews into one report."""
 
+import re
+
 from prism import config, fact_check
 from prism.ai import summarizer
-from prism.grouping import group_points
+from prism.grouping import group_points, words
 
-# Each icon shows one or more kinds of points. The AI often lists the same thing
+# Each side shows one or more kinds of points. The AI often lists the same thing
 # as both a dislike and a problem, so those two are shown together
-SECTIONS = {"👍": ["pros"], "👎": ["cons", "issues"]}
+SECTIONS = {"good": ["pros"], "bad": ["cons", "issues"]}
 
 
 def combine(analyses, categories, topic):
@@ -48,108 +50,192 @@ def videos_about(analyses, topic):
 
 
 def find_alternatives(analyses, product):
-    """Return [(name, [video numbers])] for the other products mentioned."""
+    """Return [(name, [source numbers])] for the other products mentioned."""
 
-    def simple(name):  # "Galaxy Z-Fold 8" and "galaxy z fold 8" are the same
-        return "".join(c for c in name.lower() if c.isalnum())
+    def simple(name):  # "Apple iPhone 17 Pro" and "iphone-17 pro" are the same
+        name = name.lower()
+        for brand in ("apple ", "samsung ", "google ", "tata ", "maruti "):
+            name = name.removeprefix(brand)
+        name = re.sub(r"(\w) \1$", r"\1", name)  # a doubled letter, as in "WagonR R"
+        return "".join(c for c in name if c.isalnum())
 
-    found = {}  # simple name -> (name to show, set of video numbers)
-    for video_number, analysis in enumerate(analyses, start=1):
-        for name in analysis["alternatives"]:
-            key = simple(name)
-            if key and key != simple(product):
-                found.setdefault(key, (name, set()))[1].add(video_number)
+    found = {}  # simple name -> (name to show, set of source numbers)
+    for number, analysis in enumerate(analyses, start=1):
+        for names in analysis["alternatives"]:
+            for name in names.replace(",", "/").split("/"):
+                key = simple(name)
+                # Very long "names" are descriptions, not products
+                if key and key != simple(product) and len(name.split()) <= 5:
+                    found.setdefault(key, (name.strip(), set()))[1].add(number)
 
-    items = [(name, sorted(videos)) for name, videos in found.values()]
+    items = [(name, sorted(numbers)) for name, numbers in found.values()]
     return sorted(items, key=lambda item: -len(item[1]))
 
 
-def make_notes(analyses, topic):
-    """The points about one topic as text for the AI, with how many videos said each."""
-    lines = []
-    for icon, categories in SECTIONS.items():
-        word = "Liked" if icon == "👍" else "Disliked"
-        for point, mentioned_by in combine(analyses, categories, topic)[:config.MAX_POINTS]:
-            lines.append(f"{word} ({len(mentioned_by)} source(s)): {point}")
-    return "\n".join(lines)
+def sources_for(bullet, notes):
+    """Which sources said this? `notes` is [(point, [source numbers])].
+
+    A bullet the AI wrote must share enough words with a real point, otherwise
+    it returns nothing and the bullet is thrown away.
+    """
+    found, said = set(), words(bullet)
+    for point, numbers in notes:
+        shared = said & words(point)
+        smaller = min(len(said), len(words(point)))
+        if smaller and len(shared) / smaller >= 0.5:
+            found.update(numbers)
+    return sorted(found)
 
 
-def describe(product, task, notes):
-    """Ask the AI for a paragraph. If that fails, show the notes themselves."""
-    listed = "\n".join(f"- {line}" for line in notes.splitlines())
+def merge_repeats(bullets):
+    """Join bullets that mostly use the same words, keeping all their sources."""
+    merged = []
+    for text, numbers in bullets:
+        for index, (other, other_numbers) in enumerate(merged):
+            smaller = min(len(words(text)), len(words(other)))
+            if smaller and len(words(text) & words(other)) / smaller >= 0.6:
+                merged[index] = (other, sorted(set(numbers) | set(other_numbers)))
+                break
+        else:
+            merged.append((text, numbers))
+    return merged
+
+
+def tidy(text, product):
+    """Clean one bullet. Returns "" if it cannot be shown."""
+    headings = "|".join(re.escape(t) for t in config.TOPICS + ["good", "bad"])
+    text = re.sub(rf"^({headings})( \([^)]*\))?\s*:\s*", "", text, flags=re.IGNORECASE)
+    text = text.replace(f" ({product})", "")
+    if re.search(r"[\u0900-\u097f]", text):  # still in Hindi
+        text = summarizer.translate(text)
+    if text[1:2].isupper():  # keep names like "iOS" as they are
+        return text
+    return text[:1].upper() + text[1:]
+
+
+def summarise_topic(product, topic, good, bad):
+    """Return ([(bullet, sources)], [(bullet, sources)]) for good and bad points."""
+    good, bad = good[: config.MAX_NOTES], bad[: config.MAX_NOTES]
     try:
-        paragraph = fact_check.drop_not_mentioned(summarizer.write(product, task, notes))
+        answer = summarizer.digest(product, topic, [p for p, _ in good], [p for p, _ in bad])
     except summarizer.AIError as error:
-        print(f"    could not write a paragraph, listing the points: {error}")
-        return listed
-    source = fact_check.normalise(f"{product} {notes}")
-    if not paragraph:
-        return listed
-    if not fact_check.numbers_are_real(fact_check.normalise(paragraph), source):
-        print("    the paragraph had a made-up number, listing the points instead")
-        return listed
-    return paragraph
+        print(f"    could not merge the points, showing them as they are: {error}")
+        answer = {}
+
+    result = []
+    for side, notes in (("good", good), ("bad", bad)):
+        allowed = fact_check.normalise(product + " " + " ".join(p for p, _ in notes))
+        bullets, seen = [], set()
+        for bullet in answer.get(side, []):
+            bullet = " ".join(str(bullet).split()).lstrip("-• ")
+            numbers = sources_for(bullet, notes)
+            if (numbers and bullet.lower() not in seen
+                    and len(bullet.split()) <= config.MAX_BULLET_WORDS
+                    and fact_check.numbers_are_real(fact_check.normalise(bullet), allowed)
+                    and not fact_check.is_junk(bullet, product)):
+                seen.add(bullet.lower())
+                bullets.append((bullet, numbers))
+        # Never lose a whole side just because the AI's wording failed the checks
+        shown = merge_repeats(bullets or notes)[: config.MAX_POINTS]
+        shown = [(tidy(text, product), numbers) for text, numbers in shown]
+        result.append([item for item in shown if item[0]])
+    good_points, bad_points = result
+    # Drop plain prices, and anything already listed as a good point
+    praised = {frozenset(words(text)) for text, _ in good_points}
+    bad_points = [
+        (text, numbers) for text, numbers in bad_points
+        if not fact_check.is_just_a_price(text) and frozenset(words(text)) not in praised
+    ]
+    return good_points, bad_points
 
 
-def users_section(product, comment_analyses):
-    """What people said in the comments, kept apart from the reviewers."""
-    notes = "\n".join(
-        make_notes(comment_analyses, topic)
-        for topic in config.TOPICS
-        if videos_about(comment_analyses, topic)
+def bullet_lines(good, bad):
+    lines = []
+    for icon, bullets in (("✅", good), ("❌", bad)):
+        for text, numbers in bullets:
+            label = ", ".join(str(n) for n in numbers)
+            lines.append(f"- {icon} {text.rstrip('.')} [{label}]")
+    return lines
+
+
+def summarise(product, analyses):
+    """Return [(topic, number of sources, good, bad)], most discussed first."""
+    topics = sorted(
+        config.TOPICS,
+        key=lambda topic: (topic == "other", -len(videos_about(analyses, topic))),
     )
+    sections = []
+    for topic in topics:
+        mentioned = videos_about(analyses, topic)
+        if not mentioned:
+            continue
+        print(f"    writing about {topic}...", flush=True)
+        good, bad = summarise_topic(
+            product, topic,
+            combine(analyses, SECTIONS["good"], topic),
+            combine(analyses, SECTIONS["bad"], topic),
+        )
+        if good or bad:
+            sections.append((topic, len(mentioned), good, bad))
+    return sections
+
+
+def write_verdict(product, sections):
+    """A short paragraph in everyday language, or nothing if the AI fails."""
+    notes = "\n".join(
+        f"{word} ({topic}): {text}"
+        for topic, _, good, bad in sections if topic != "other"
+        for word, bullets in (("Good", good[:2]), ("Bad", bad[:2]))
+        for text, _ in bullets
+    )[: config.CHUNK_CHARS]
     if not notes:
-        return []
-    print("    writing what users say...", flush=True)
-    task = ("These notes come from viewer comments, not reviewers. Write 3 to 5 "
-            "sentences about what commenters like, dislike and complain about.")
-    return ["## What users say (YouTube comments)", "",
-            describe(product, task, notes[:config.CHUNK_CHARS]), ""]
+        return ""
+    print("    writing the verdict...", flush=True)
+    task = ("Write a verdict of 3 or 4 short sentences: the main strengths, the main "
+            "drawbacks, and who it suits.")
+    try:
+        verdict = fact_check.drop_not_mentioned(summarizer.write(product, task, notes))
+    except summarizer.AIError as error:
+        print(f"    no verdict: {error}")
+        return ""
+    allowed = fact_check.normalise(f"{product} {notes}")
+    sentences = re.split(r"(?<=[.!?]) +", verdict)
+    checked = [
+        s for s in sentences
+        if fact_check.numbers_are_real(fact_check.normalise(s), allowed)
+        and not fact_check.compares_with_itself(s, product)
+    ]
+    return " ".join(checked[: config.VERDICT_SENTENCES])
 
 
 def build_report(product, reviews, analyses, comment_analyses=()):
     """Create the report as Markdown text."""
     total = len(reviews)
     articles = sum(review.source_type == "website" for review in reviews)
-    based_on = f"Based on {total - articles} video review(s) and {articles} article(s)."
-    lines = [f"# {product}", "", based_on, ""]
+    lines = [f"# {product}", "",
+             f"Based on {total - articles} video review(s) and {articles} article(s). "
+             "Numbers like [1, 3] show which sources said it.", ""]
 
-    # Most discussed topics first, "other" always last
-    topics = sorted(
-        config.TOPICS,
-        key=lambda topic: (topic == "other", -len(videos_about(analyses, topic))),
-    )
-    sections, all_notes = [], []
-    for topic in topics:
-        mentioned = videos_about(analyses, topic)
-        if not mentioned:
-            continue
-        print(f"    writing about {topic}...", flush=True)
-        notes = make_notes(analyses, topic)
-        all_notes.append(f"About {topic}:\n{notes}")
-        task = f"Write 2 to 4 sentences about this part of it: {topic}."
-        sections += [f"## {topic.capitalize()} ({len(mentioned)} of {total} sources)", "",
-                     describe(product, task, notes), ""]
+    sections = summarise(product, analyses)
+    verdict = write_verdict(product, sections)
+    if verdict:
+        lines += ["## Verdict", "", verdict, ""]
+    for topic, mentioned, good, bad in sections:
+        lines += [f"## {topic.capitalize()} ({mentioned} of {total} sources)", ""]
+        lines += bullet_lines(good, bad) + [""]
 
-    if all_notes:
-        print("    writing the verdict...", flush=True)
-        task = ("Write a verdict of 3 to 5 sentences: the main strengths, the main "
-                "drawbacks, and who it may or may not suit.")
-        # A shorter version of the notes, so they fit in the model's memory
-        short = "\n".join(all_notes)[:config.CHUNK_CHARS]
-        lines += ["## Verdict", "", describe(product, task, short), ""]
-    lines += sections
     if comment_analyses:
         lines += users_section(product, comment_analyses)
 
-    alternatives = find_alternatives(analyses, product)
-    if alternatives:
+    found = find_alternatives(analyses, product)
+    if found:
+        chosen = summarizer.pick_products(product, [name for name, _ in found])
+        found = [item for item in found if item[0] in chosen]
+    if found:
         lines += ["## Alternatives mentioned by reviewers", "",
                   "Products they compared it with. This is not a recommendation.", ""]
-        for name, mentioned_by in alternatives:
-            label = "source" if len(mentioned_by) == 1 else "sources"
-            numbers = ", ".join(str(n) for n in mentioned_by)
-            lines.append(f"- {name} ({label} {numbers})")
+        for name, numbers in found:
+            lines.append(f"- {name} [{', '.join(str(n) for n in numbers)}]")
         lines.append("")
 
     lines += ["## Sources", ""]
@@ -157,3 +243,20 @@ def build_report(product, reviews, analyses, comment_analyses=()):
         lines.append(f"{number}. {review.url} ({review.language})")
     lines += ["", "*Written with a local AI model, which can make mistakes. Check the sources.*", ""]
     return "\n".join(lines)
+
+
+def users_section(product, comment_analyses):
+    """What people said in the comments, kept apart from the reviewers."""
+    merged = {}
+    for side, categories in SECTIONS.items():
+        items = []
+        for topic in config.TOPICS:
+            items += combine(comment_analyses, categories, topic)
+        merged[side] = sorted(items, key=lambda item: -len(item[1]))
+    if not merged["good"] and not merged["bad"]:
+        return []
+    print("    writing what users say...", flush=True)
+    good, bad = summarise_topic(product, "what owners and viewers say in comments",
+                                merged["good"], merged["bad"])
+    # The numbers here are videos whose comments said it
+    return ["## What people say in YouTube comments", ""] + bullet_lines(good, bad) + [""]
