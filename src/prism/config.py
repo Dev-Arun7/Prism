@@ -39,6 +39,15 @@ MODEL_VARIANTS = ["pro", "max", "plus", "ultra", "mini", "lite", "fe", "ev", "nr
 # Words that show a name is a part (such as a chip) and not a rival product
 NOT_PRODUCTS = r"a\d\d|snapdragon|bionic|dimensity|chip|processor|ios|android"
 
+# Review articles on websites
+ARTICLE_COUNT = 2             # set to 0 to skip websites
+SEARCH_ENGINES = ["yahoo", "yandex"]  # these give direct links to the pages
+MIN_ARTICLE_CHARS = 1500      # shorter pages are usually not real reviews
+MAX_ARTICLE_CHARS = 10000     # longer articles are cut, to save time
+SKIP_SITES = ["youtube.com", "youtu.be", "facebook.com", "instagram.com", "x.com",
+              "twitter.com", "reddit.com", "quora.com", "amazon.in", "amazon.com",
+              "flipkart.com", "wikipedia.org", "bing.com"]
+
 # Transcript languages, in order of preference
 LANGUAGES = ["en-US", "en-IN", "en-GB", "en", "hi"]
 
@@ -64,12 +73,28 @@ kharab accha acha achha bekar mehenga mehnga sasta paisa garam kharida liya
 बैटरी कैमरा स्क्रीन डिस्प्ले कीमत दाम महंगा सस्ता खराब अच्छा बेकार गर्म खरीद फोन
 """.split()
 
-# Headings used in the report. Change these for other products (for a car,
-# you might add "mileage"). Keep "other" for everything else.
-TOPICS = [
-    "battery", "camera", "display", "performance", "software",
-    "design and comfort", "durability", "price", "other",
-]
+# Headings used in the report, for each kind of product. Add your own kinds or
+# headings here. Every list should end with "other".
+CATEGORY_TOPICS = {
+    "phone": ["battery", "camera", "display", "performance", "software",
+              "design and comfort", "durability", "price", "other"],
+    "laptop": ["performance", "display", "battery", "keyboard and trackpad",
+               "design and comfort", "heat and noise", "price", "other"],
+    "car": ["engine and performance", "mileage", "driving and ride", "comfort and space",
+            "features", "safety", "service and reliability", "price", "other"],
+    "bike": ["engine and performance", "mileage", "riding and handling", "comfort",
+             "features", "service and reliability", "price", "other"],
+    "camera": ["image quality", "video", "autofocus", "lenses", "battery",
+               "handling and design", "price", "other"],
+    "keyboard": ["typing feel", "build quality", "noise", "connectivity", "battery",
+                 "software and keys", "price", "other"],
+    "audio": ["sound quality", "noise cancelling", "comfort", "battery",
+              "microphone", "connectivity", "price", "other"],
+    "other": ["performance", "build quality", "ease of use", "features",
+              "reliability", "price", "other"],
+}
+# Set automatically for each product (see categories.py)
+TOPICS = CATEGORY_TOPICS["phone"]
 # Most pros, cons and problems to show under each heading
 MAX_POINTS = 5
 

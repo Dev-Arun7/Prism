@@ -54,6 +54,8 @@ The report is saved in `data/reports/`. Tests: `.venv/bin/python -m unittest dis
 | `src/prism/main.py` | Runs the steps in order |
 | `src/prism/config.py` | Settings |
 | `src/prism/models.py` | The common shape of a review |
+| `src/prism/sources/websites.py` | Finds and reads articles |
+| `src/prism/categories.py` | Picks headings for the kind of product |
 | `src/prism/sources/youtube.py` | Gets transcripts |
 | `src/prism/sources/youtube_search.py` | Finds review videos |
 | `src/prism/sources/youtube_comments.py` | Gets comments |

@@ -38,6 +38,11 @@ def is_real_alternative(name, source, product):
     return f" {' '.join(words[-2:])} " in source
 
 
+def says_nothing(point):
+    """Catch empty points such as "No mention of issues"."""
+    return re.search(r"\bno mention\b|\b(not|none|nothing) (was )?mentioned\b", point.lower())
+
+
 def clean(analysis, source_text, product):
     """Return a copy of one analysis without the invented parts."""
     source = normalise(source_text)
@@ -45,7 +50,8 @@ def clean(analysis, source_text, product):
     result = {
         category: [
             point for point in analysis[category]
-            if numbers_are_real(normalise(point["text"]), allowed)
+            if not says_nothing(point["text"])
+            and numbers_are_real(normalise(point["text"]), allowed)
         ]
         for category in ("pros", "cons", "issues")
     }

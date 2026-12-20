@@ -11,13 +11,13 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).parents[1] / "src"))
 
-from prism import config, fact_check, grouping, main, report, storage
+from prism import categories, config, fact_check, grouping, main, report, storage
 from prism.ai import summarizer
 from prism.models import Review
-from prism.sources import youtube, youtube_comments, youtube_search
+from prism.sources import websites, youtube, youtube_comments, youtube_search
 
 
-def fake_ask(prompt, schema):
+def fake_ask(prompt, schema, repeat_penalty=1.0):
     if "paragraph" in schema["properties"]:
         return {"paragraph": "People liked it."}
     return {
@@ -93,7 +93,7 @@ class PrismTests(unittest.TestCase):
 
     def test_fact_check(self):
         source = "Running iOS 27, 3,000 nits, 15 minutes. Better than the Fold 8. A20 Pro inside."
-        texts = ["iOS 27 is smooth", "3000 nits", "iOS 15 has Siri", "48MP camera"]
+        texts = ["iOS 27 is smooth", "3000 nits", "iOS 15 has Siri", "48MP camera", "No mention of issues"]
         analysis = {
             "pros": [{"text": x, "topic": "other"} for x in texts], "cons": [], "issues": [],
             "alternatives": ["Samsung Galaxy Z Fold 8", "Pixel 6", "A20 Pro", "iPhone Max"],
@@ -110,12 +110,56 @@ class PrismTests(unittest.TestCase):
         real = "He mentioned the screen is not bright. No complaints were mentioned twice."
         self.assertEqual(fact_check.drop_not_mentioned(real), real)
 
+    def test_articles(self):
+        results = [
+            {"title": "Keychron K2 review", "href": "https://a.example/k2"},
+            {"title": "Keychron K2 review again", "href": "https://a.example/other"},
+            {"title": "Keychron K2 review", "href": "https://www.amazon.in/k2"},
+            {"title": "Best chairs", "href": "https://b.example/chairs"},
+            {"title": "Keychron K2 long term", "href": "https://c.example/k2"},
+        ]
+        useful = [r["href"] for r in results if websites.is_useful(r, "Keychron K2")]
+        self.assertEqual(useful, [results[0]["href"], results[1]["href"], results[4]["href"]])
+
+        with tempfile.TemporaryDirectory() as folder, \
+             mock.patch.object(config, "DATA_DIR", Path(folder)), \
+             mock.patch.object(websites, "allowed", side_effect=lambda url: "c." not in url), \
+             mock.patch.object(websites, "download", return_value="Good keys. " * 2000), \
+             mock.patch("builtins.print"):
+            got = main.collect_articles(["https://c.example/k2", "https://a.example/k2"], 2)
+        self.assertEqual([a.url for a in got], ["https://a.example/k2"])
+        self.assertEqual(len(got[0].text), config.MAX_ARTICLE_CHARS)
+        text = None
+        analysis = {"pros": [], "cons": [], "issues": [], "alternatives": []}
+        with mock.patch("builtins.print"):
+            text = report.build_report("Keychron K2", got, [analysis])
+        self.assertIn("0 video review(s) and 1 article(s)", text)
+
+    def test_category(self):
+        with tempfile.TemporaryDirectory() as folder, \
+             mock.patch.object(config, "DATA_DIR", Path(folder)), \
+             mock.patch.object(config, "TOPICS", config.TOPICS), \
+             mock.patch.object(summarizer, "ask", return_value={"category": "car"}) as asked, \
+             mock.patch("builtins.print"):
+            categories.use_category("Tata Tiago")
+            categories.use_category("Tata Tiago")
+            self.assertIn("mileage", config.TOPICS)
+        self.assertEqual(asked.call_count, 1)
+
+    def test_unfinished_paragraph(self):
+        cut = {"paragraph": "They praised it as"}
+        done = {"paragraph": "They liked it."}
+        with mock.patch.object(summarizer, "ask", side_effect=[cut, done, cut, cut]):
+            self.assertEqual(summarizer.write("Phone", "task", "notes"), "They liked it.")
+            with self.assertRaises(summarizer.BadAnswer):
+                summarizer.write("Phone", "task", "notes")
+
     def test_read_input(self):
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "input.txt"
             path.write_text("# note\nProduct : Tata Tiago\nvideos: 5\nhttps://youtu.be/one\n")
             self.assertEqual(main.read_input(path),
-                             ("Tata Tiago", 5, ["https://youtu.be/one"]))
+                             ("Tata Tiago", 5, 2, ["https://youtu.be/one"]))
 
     def test_title_matching(self):
         match = youtube_search.title_matches
@@ -163,6 +207,8 @@ class PrismTests(unittest.TestCase):
             with mock.patch.object(config, "DATA_DIR", Path(folder)), \
                  mock.patch.object(config, "INPUT_FILE", links), \
                  mock.patch.object(config, "USE_COMMENTS", False), \
+                 mock.patch.object(config, "ARTICLE_COUNT", 0), \
+                 mock.patch.object(categories, "use_category"), \
                  mock.patch.object(youtube, "fetch_review", side_effect=fetch) as fetched, \
                  mock.patch.object(summarizer, "ask", side_effect=fake_ask) as asked, \
                  mock.patch("builtins.print"):
@@ -171,10 +217,10 @@ class PrismTests(unittest.TestCase):
                 text = next((Path(folder) / "reports").glob("test_phone_*.md")).read_text()
                 self.assertEqual(storage.load_review("one").text, "अच्छा Other Phone")
 
-        self.assertIn("## Battery (2 of 2 videos)", text)
+        self.assertIn("## Battery (2 of 2 sources)", text)
         self.assertIn("## Verdict\n\nPeople liked it.", text)
-        self.assertIn("## Other (2 of 2 videos)", text)  # unknown topic
-        self.assertIn("- Other Phone (videos 1, 2)", text)
+        self.assertIn("## Other (2 of 2 sources)", text)  # unknown topic
+        self.assertIn("- Other Phone (sources 1, 2)", text)
         self.assertNotIn("- test phone", text)
         # Second run downloads only the failed video and does not re-analyse
         self.assertEqual(fetched.call_count, 4)

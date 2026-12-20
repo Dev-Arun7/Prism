@@ -81,9 +81,9 @@ def ask_with_retry(prompt, schema):
         return ask(prompt, schema, repeat_penalty=1.3)
 
 
-def transcript_prompt(product, chunk):
+def transcript_prompt(product, chunk, kind="video review"):
     return (
-        f"Below is part of a video review of: {product}\n"
+        f"Below is part of a {kind} of: {product}\n"
         "It may be in English, Hindi or a mix. Always answer in English.\n"
         "List only what is actually said about this product:\n"
         "- pros: things they like\n"
@@ -143,8 +143,12 @@ def analyse(review, product):
     failed = 0
     for number, chunk in enumerate(chunks, start=1):
         print(f"    part {number} of {len(chunks)}...", flush=True)
-        build = comments_prompt if is_comments else transcript_prompt
-        prompt = build(product, chunk)
+        if is_comments:
+            prompt = comments_prompt(product, chunk)
+        elif review.source_type == "website":
+            prompt = transcript_prompt(product, chunk, "written review")
+        else:
+            prompt = transcript_prompt(product, chunk)
         try:
             answer = ask_with_retry(prompt, schema)
         except BadAnswer as error:  # lose this part only, not the whole video
@@ -175,16 +179,20 @@ def write(product, task, notes):
         "required": ["paragraph"],
     }
     prompt = (
-        f"You are telling a friend what video reviewers said about the {product}.\n"
+        f"You are telling a friend what reviewers said about the {product}.\n"
         f"{task}\n"
         "Write in plain, natural spoken English, without lists or headings. "
         "Use only the notes below and do not add facts of your own. "
         "Never say that something was not mentioned. "
         "If the notes disagree, say that opinions differ. "
-        "Do not say you used or tested the product yourself.\n\n"
+        "Do not say you used or tested the product yourself. "
+        "Do not use quotation marks.\n\n"
         f"NOTES:\n{notes}"
     )
-    paragraph = ask(prompt, schema).get("paragraph", "").strip()
-    if not paragraph:
-        raise BadAnswer("The model wrote nothing.")
-    return paragraph
+    # A quotation mark can end the answer early, so check the last sentence
+    # is complete and try once more if not
+    for repeat_penalty in (1.0, 1.3):
+        paragraph = ask(prompt, schema, repeat_penalty).get("paragraph", "").strip()
+        if paragraph.endswith((".", "!", "?")):
+            return paragraph
+    raise BadAnswer("The model did not finish its paragraph.")

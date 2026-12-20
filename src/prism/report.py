@@ -70,7 +70,7 @@ def make_notes(analyses, topic):
     for icon, categories in SECTIONS.items():
         word = "Liked" if icon == "👍" else "Disliked"
         for point, mentioned_by in combine(analyses, categories, topic)[:config.MAX_POINTS]:
-            lines.append(f"{word} ({len(mentioned_by)} video(s)): {point}")
+            lines.append(f"{word} ({len(mentioned_by)} source(s)): {point}")
     return "\n".join(lines)
 
 
@@ -110,7 +110,9 @@ def users_section(product, comment_analyses):
 def build_report(product, reviews, analyses, comment_analyses=()):
     """Create the report as Markdown text."""
     total = len(reviews)
-    lines = [f"# {product}", "", f"Based on {total} video review(s).", ""]
+    articles = sum(review.source_type == "website" for review in reviews)
+    based_on = f"Based on {total - articles} video review(s) and {articles} article(s)."
+    lines = [f"# {product}", "", based_on, ""]
 
     # Most discussed topics first, "other" always last
     topics = sorted(
@@ -126,7 +128,7 @@ def build_report(product, reviews, analyses, comment_analyses=()):
         notes = make_notes(analyses, topic)
         all_notes.append(f"About {topic}:\n{notes}")
         task = f"Write 2 to 4 sentences about this part of it: {topic}."
-        sections += [f"## {topic.capitalize()} ({len(mentioned)} of {total} videos)", "",
+        sections += [f"## {topic.capitalize()} ({len(mentioned)} of {total} sources)", "",
                      describe(product, task, notes), ""]
 
     if all_notes:
@@ -145,13 +147,13 @@ def build_report(product, reviews, analyses, comment_analyses=()):
         lines += ["## Alternatives mentioned by reviewers", "",
                   "Products they compared it with. This is not a recommendation.", ""]
         for name, mentioned_by in alternatives:
-            label = "video" if len(mentioned_by) == 1 else "videos"
+            label = "source" if len(mentioned_by) == 1 else "sources"
             numbers = ", ".join(str(n) for n in mentioned_by)
             lines.append(f"- {name} ({label} {numbers})")
         lines.append("")
 
-    lines += ["## Videos", ""]
+    lines += ["## Sources", ""]
     for number, review in enumerate(reviews, start=1):
         lines.append(f"{number}. {review.url} ({review.language})")
-    lines += ["", "*Written with a local AI model, which can make mistakes. Check the videos.*", ""]
+    lines += ["", "*Written with a local AI model, which can make mistakes. Check the sources.*", ""]
     return "\n".join(lines)

@@ -24,7 +24,10 @@ def is_relevant(text, product):
     lower = text.lower()
     # English words must match from their start, so "ram" does not match "program"
     words = set(re.findall(r"[a-z0-9]+", lower))
-    for keyword in config.COMMENT_KEYWORDS:
+    # The headings for this kind of product are useful words too
+    topic_words = [w for topic in config.TOPICS for w in topic.split()
+                   if w not in ("and", "other")]
+    for keyword in config.COMMENT_KEYWORDS + topic_words:
         if keyword.isascii():
             if any(word == keyword or (len(keyword) > 3 and word.startswith(keyword))
                    for word in words):
